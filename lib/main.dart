@@ -1,6 +1,6 @@
+import 'package:flutter_supabase01/Post_model.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:flutter_supabase01/Post_model.dart';
 
 void main() async {
   //Flutter 프레임워크와 네이티브 플랫폼(Android, iOS 등) 간의 통신 채널을 미리 연결(초기화)하는 코드
@@ -120,11 +120,14 @@ class BlogListPage extends StatefulWidget {
 
 class _BlogListPageState extends State<BlogListPage> {
   final _blogService = BlogService();
-  // 새글 추가 or 수정
+
+  //새글 추가  or 수정
   void _showPostDialog({Post? post}) {
     final isEdit = post != null;
-    final titleController = TextEditingController(text: post?.title);
-    final contentController = TextEditingController(text: post?.content ?? '');
+
+    final titleController = TextEditingController(text: post?.title ?? '');
+    final contentConroller = TextEditingController(text: post?.content ?? '');
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -137,28 +140,35 @@ class _BlogListPageState extends State<BlogListPage> {
               decoration: const InputDecoration(labelText: '제목'),
             ),
             TextField(
-              controller: contentController,
+              controller: contentConroller,
               decoration: const InputDecoration(labelText: '내용'),
             ),
           ],
         ),
         actions: [
           TextButton(
-            onPressed: () => {Navigator.pop(context)},
+            onPressed: () => Navigator.pop(context),
             child: const Text('닫기'),
           ),
           ElevatedButton(
             onPressed: () async {
               if (post == null) {
+                //새글
                 await _blogService.createPost(
                   titleController.text.trim(),
-                  contentController.text.trim(),
+                  contentConroller.text.trim(),
                 );
-              } else {}
+              } else {
+                await _blogService.updatePost(
+                  post.id!,
+                  titleController.text.trim(),
+                  contentConroller.text.trim(),
+                );
+              }
               if (mounted) Navigator.pop(context);
-              setState(() {});
+              setState(() {}); //목록 새로고침
             },
-            child: isEdit ? const Text('Edit') : const Text('save'),
+            child: isEdit ? const Text('수정') : const Text('저장'),
           ),
         ],
       ),
@@ -167,6 +177,7 @@ class _BlogListPageState extends State<BlogListPage> {
 
   @override
   Widget build(BuildContext context) {
+    final currentUserId = supabase.auth.currentUser?.id;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Supabase BLOG'),
@@ -177,7 +188,46 @@ class _BlogListPageState extends State<BlogListPage> {
           ),
         ],
       ),
-      // body: FutureBuilder(future: future, builder: builder),
+      body: FutureBuilder(
+        future: _blogService.fetchPosts(),
+        builder: (context, snapshot) {
+          if (!snapshot.hasData)
+            return const Center(child: CircularProgressIndicator());
+          final posts = snapshot.data!;
+          return ListView.builder(
+            itemCount: posts.length,
+            itemBuilder: (context, index) {
+              final post = posts[index];
+              final now = post.createdAt as DateTime;
+              final isAuthor = post.authorId == currentUserId;
+              final ymd =
+                  '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+              return ListTile(
+                title: Text(post.title),
+                subtitle: Text('${post.content} / ${ymd}'),
+                trailing: isAuthor
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            onPressed: () => _showPostDialog(post : post),
+                            icon: const Icon(Icons.edit),
+                          ),
+                          IconButton(
+                            onPressed: () async {
+                              await _blogService.deletePost(index);
+                              setState(() {});
+                            },
+                            icon: const Icon(Icons.delete),
+                          ),
+                        ],
+                      )
+                    : null,
+              );
+            },
+          );
+        },
+      ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _showPostDialog(),
         child: const Icon(Icons.add),
@@ -187,7 +237,30 @@ class _BlogListPageState extends State<BlogListPage> {
 }
 
 class BlogService() {
+  //추가
   Future<void> createPost(String title, String content) async {
     await supabase.from('posts2').insert({'title': title, 'content': content});
+  }
+
+  //조회
+  Future<List<Post>> fetchPosts() async {
+    final List<Map<String, dynamic>> data = await supabase
+        .from('posts2')
+        .select()
+        .order('created_at', ascending: false);
+    return data.map((e) => Post.fromJson(e)).toList();
+  }
+
+  //수정
+  Future<void> updatePost(int id, String title, String content) async {
+    await supabase
+        .from('posts2')
+        .update({'title': title, 'content': content})
+        .eq('id', id);
+  }
+
+  //삭제
+  Future<void> deletePost(int id) async {
+    await supabase.from('posts2').delete().eq('id', id); //eq (컬럼, 값)
   }
 }
